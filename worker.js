@@ -1,7 +1,6 @@
 /**
  * Dynamic Breakout Router (Enterprise Edition with iOS Auto-Escape)
- * 
- * DESIGN PHILOSOPHY:
+ * * DESIGN PHILOSOPHY:
  * Safely breakout of mobile in-app WebViews into native system browsers.
  * Features an automated Android Intent system and an iOS Download Handoff Exploit,
  * backed by deep-link shortcuts for secondary iOS browsers.
@@ -51,7 +50,8 @@ const REGEX = Object.freeze({
 // ==========================================
 
 export default {
-  async fetch(request) {
+  // Added env and ctx for full Cloudflare runtime compliance
+  async fetch(request, env, ctx) {
     try {
       validateConfig(request.url);
 
@@ -61,8 +61,6 @@ export default {
       // ----------------------------------------------------
       // iOS AUTO-ESCAPE INTERCEPTOR
       // ----------------------------------------------------
-      // If the parameter is present, we are in the background iframe of an iOS WebView.
-      // Force a file download, which compels iOS to hand off this transaction to Safari.
       if (url.searchParams.has(CONFIG.ESCAPE_PARAM)) {
         const cleanParams = new URLSearchParams(url.search);
         cleanParams.delete(CONFIG.ESCAPE_PARAM);
@@ -77,7 +75,7 @@ export default {
         const handoffPayload = renderIOSHandoffPayload(finalDest);
         const headers = getHeaders('text/html; charset=utf-8');
         
-        // This header is the secret sauce: it forces iOS to delegate execution to Safari
+        // This header forces iOS to delegate execution to Safari
         headers['Content-Disposition'] = 'attachment; filename="open_safari.html"';
         
         return new Response(handoffPayload, { headers });
@@ -92,7 +90,7 @@ export default {
       const device = detectDevice(request);
       const strategy = getRedirectStrategy(device);
 
-      // Fast-path direct redirects
+      // Fast-path direct redirects (307 Temporary Redirect prevents aggressive browser caching)
       if (strategy === STRATEGY.DIRECT || strategy === STRATEGY.DESKTOP) {
         return Response.redirect(destinationUrl, 307);
       }
@@ -256,7 +254,6 @@ function getHeaders(contentType, nonce = "") {
   };
 
   if (nonce) {
-    // Note: We include frame-src 'self' to allow clean execution of our background iframe breakout trick
     headers['Content-Security-Policy'] = `default-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; frame-src 'self'; img-src 'self' data:;`;
   } else {
     headers['Content-Security-Policy'] = "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:;";
@@ -270,10 +267,6 @@ function getHeaders(contentType, nonce = "") {
 // 4. HTML TEMPLATES (ACCESSIBLE / SECURE)
 // ==========================================
 
-/**
- * Payload served inside the forced download stream for iOS.
- * When Safari receives this file, it interprets the Javascript instantly and redirects.
- */
 function renderIOSHandoffPayload(cleanDestinationUrl) {
   const safeDest = escapeHtml(cleanDestinationUrl);
   return `<!DOCTYPE html>
@@ -407,19 +400,13 @@ function renderAndroidPage(destinationUrl, intentUrl, nonce) {
 </html>`;
 }
 
-/**
- * Renders the iOS escape dashboard.
- * Includes a silent auto-breakout iframe trigger along with easy deep-links for installed browsers.
- */
 function renderIOSPage(destinationUrl, requestUrl, nonce) {
   const safeDest = escapeHtml(destinationUrl);
   
-  // Construct the auto-escape URL trigger pointing back to our interceptor
   const escapeObj = new URL(requestUrl);
   escapeObj.searchParams.set(CONFIG.ESCAPE_PARAM, "1");
   const safeEscapeUrl = escapeHtml(escapeObj.toString());
 
-  // Deep-link configurations to bypass iOS user typing/pasting hurdles
   const chromeDeepLink = escapeHtml(destinationUrl.replace(REGEX.protocolHttps, 'googlechromes://'));
   const firefoxDeepLink = escapeHtml(`firefox://open-url?url=${encodeURIComponent(destinationUrl)}`);
   const edgeDeepLink = escapeHtml(destinationUrl.replace(REGEX.protocolHttps, 'microsoft-edge-https://'));
@@ -543,54 +530,59 @@ function renderIOSPage(destinationUrl, requestUrl, nonce) {
     }
     .footer-tip {
       color: #777;
-      font-size: 11px;
+      font-size
+            font-size: 11px;
+      margin-top: 16px;
       line-height: 1.4;
     }
   </style>
 </head>
-<body id="ios-payload" data-escape-url="${safeEscapeUrl}">
-  <main class="card" role="main" aria-live="polite">
-    <div class="icon" aria-hidden="true">✨</div>
+<body>
+  <main class="card" role="main">
+    <div class="icon" aria-hidden="true">🧭</div>
     <h1>Open in Safari</h1>
     
     <ol>
-      <li>Tap the options menu (<strong>...</strong>) or share icon on your screen.</li>
-      <li>Select <strong>"Open in Browser"</strong> or <strong>"Open in Safari"</strong>.</li>
+      <li>Tap the <strong>...</strong> icon at the top right (or bottom right)</li>
+      <li>Select <strong>Open in Browser</strong> or <strong>Open in System Browser</strong></li>
     </ol>
     
-    <a href="${safeDest}" class="btn-primary" aria-label="Continue using this app's internal browser">Continue here anyway</a>
-
-    <div class="divider" role="separator">Launch Installed App</div>
-
-    <div class="alternative-grid">
-      <a href="${chromeDeepLink}" class="btn-alt" aria-label="Open with Chrome">
-        <span class="alt-icon" aria-hidden="true">🌐</span> Chrome
+    <a href="${safeDest}" class="btn-primary" aria-label="Continue to target website">Tap here if already in Safari</a>
+    
+    <div class="divider">Or Try Direct Links</div>
+    
+    <div class="alternative-grid" aria-label="Alternative browser links">
+      <a href="${chromeDeepLink}" class="btn-alt">
+        <span class="alt-icon" aria-hidden="true">🔵</span>Chrome
       </a>
-      <a href="${firefoxDeepLink}" class="btn-alt" aria-label="Open with Firefox">
-        <span class="alt-icon" aria-hidden="true">🦊</span> Firefox
+      <a href="${firefoxDeepLink}" class="btn-alt">
+        <span class="alt-icon" aria-hidden="true">🦊</span>Firefox
       </a>
-      <a href="${edgeDeepLink}" class="btn-alt" aria-label="Open with Microsoft Edge">
-        <span class="alt-icon" aria-hidden="true">🌀</span> Edge
+      <a href="${edgeDeepLink}" class="btn-alt">
+        <span class="alt-icon" aria-hidden="true">🌊</span>Edge
       </a>
     </div>
-
-    <div class="footer-tip">Autofill credentials, Apple Pay, and password managers only run inside standard system browsers.</div>
+    
+    <div class="footer-tip">
+      We are routing you outside of this app to ensure a secure, fast, and feature-rich browsing experience.
+    </div>
   </main>
+
+  <iframe id="ios-escape-frame" style="display:none;" sandbox="allow-scripts allow-top-navigation allow-downloads"></iframe>
 
   <script nonce="${nonce}">
     document.addEventListener("DOMContentLoaded", () => {
-      const payload = document.getElementById("ios-payload");
-      if (!payload) return;
-
-      const escapeUrl = payload.getAttribute("data-escape-url");
-      if (!escapeUrl) return;
-
-      // Create a background iframe pointed to our download payload trigger
-      // If the WebView parses download handoffs, this causes a seamless leap to system Safari
-      const breakoutFrame = document.createElement('iframe');
-      breakoutFrame.style.display = 'none';
-      breakoutFrame.src = escapeUrl;
-      document.body.appendChild(breakoutFrame);
+      // Attempt the automatic background escape
+      setTimeout(() => {
+        const frame = document.getElementById('ios-escape-frame');
+        if (frame) {
+          // Trigger the breakout payload
+          frame.src = "${safeEscapeUrl}";
+        } else {
+          // Fallback if iframe fails to render
+          window.location.assign("${safeEscapeUrl}");
+        }
+      }, 800);
     });
   </script>
 </body>
@@ -598,70 +590,66 @@ function renderIOSPage(destinationUrl, requestUrl, nonce) {
 }
 
 function renderErrorPage() {
-  const fallbackDomain = escapeHtml(CONFIG.TARGET_WEBSITE);
-
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Service Unavailable</title>
+  <title>Routing Error</title>
   <style>
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       text-align: center;
       padding: 40px 20px;
-      background-color: #fcfcfc;
+      background-color: #f9f9f9;
       color: #333;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      min-height: 80vh;
+      height: 80vh;
+      margin: 0;
     }
-    .container {
+    .error-container {
+      background: #fff;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
       max-width: 400px;
-      border: 1px solid #eaeaea;
-      padding: 32px;
-      border-radius: 16px;
-      background: white;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-    }
-    .icon {
-      font-size: 48px;
-      color: #ff5252;
-      margin-bottom: 16px;
+      width: 100%;
+      border-top: 4px solid #d80027;
     }
     h1 {
-      font-size: 20px;
-      margin: 0 0 10px;
-      color: #111;
+      color: #d80027;
+      margin-top: 0;
+      font-size: 24px;
     }
     p {
       color: #666;
-      font-size: 14px;
       line-height: 1.5;
-      margin-bottom: 24px;
+      margin-bottom: 20px;
     }
     .btn {
       display: inline-block;
-      padding: 12px 24px;
+      padding: 10px 20px;
       background-color: #333;
-      color: white;
+      color: #fff;
       text-decoration: none;
-      border-radius: 8px;
-      font-weight: bold;
-      font-size: 14px;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+    .btn:active {
+      background-color: #111;
     }
   </style>
 </head>
 <body>
-  <div class="container" role="alert" aria-live="assertive">
-    <div class="icon" aria-hidden="true">⚠️</div>
-    <h1>Redirect Interrupted</h1>
-    <p>An unexpected exception occurred while routing you. Please click the option below to securely access the homepage.</p>
-    <a href="${fallbackDomain}" class="btn">Proceed to Homepage</a>
+  <div class="error-container">
+    <h1>Routing Error</h1>
+    <p>We encountered an unexpected problem while trying to securely route your connection. Please go back and try again.</p>
+    <a href="javascript:history.back()" class="btn">Go Back</a>
   </div>
 </body>
 </html>`;
 }
+
